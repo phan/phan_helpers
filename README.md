@@ -97,6 +97,27 @@ if (function_exists('phan_unique_union_id')) {
 return UnionType::generateUniqueIdFallback($this->type_set, $this->real_type_set);
 ```
 
+### `phan_array_shape_cache_key(array $field_types, bool $is_nullable): string`
+
+Generate the stable cache key used by `ArrayShapeType::fromFieldTypes()` without allocating intermediate PHP structures.
+
+**Description**:
+Produces a deterministic ASCII key incorporating field identifiers and their union type ids, plus the nullable flag. This replaces the PHP logic that built a temporary array and called `serialize()`.
+
+**Performance advantages**:
+- Avoids repeated `serialize()` calls and temporary arrays.
+- Reuses `generateUniqueId()`/`phan_unique_union_id()` from C without bouncing through PHP.
+- Emits a compact key suited for static caches.
+
+**Usage in Phan**:
+```php
+if (function_exists('phan_array_shape_cache_key')) {
+    $cache_key = phan_array_shape_cache_key($field_types, $is_nullable);
+} else {
+    $cache_key = ArrayShapeType::generateCacheKeyFallback($field_types, $is_nullable);
+}
+```
+
 ## Benchmark
 
 Test with varying array sizes of Type objects:
