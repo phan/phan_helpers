@@ -77,6 +77,26 @@ public static function getUniqueTypes(array $type_list): array
 - Single pass through array (no array_values() call needed)
 - Native hash table with optimized memory layout
 
+### `phan_unique_union_id(array $type_list, array $real_type_list = []): string`
+
+Compute the canonical union identifier used by `UnionType::generateUniqueId()` by sorting object handles entirely in C.
+
+**Description**:
+Returns the comma-separated list of object ids (with real types bitwise-negated) that uniquely identifies a union type. This is hot in array-shape caching and template substitution.
+
+**Performance advantages**:
+- Eliminates repeated `spl_object_id()` calls from PHP.
+- Uses `zend_sort()` on raw `zend_long` buffers for minimal overhead.
+- Avoids temporary PHP arrays/strings during concatenation.
+
+**Usage in Phan**:
+```php
+if (function_exists('phan_unique_union_id')) {
+    return phan_unique_union_id($this->type_set, $this->real_type_set);
+}
+return UnionType::generateUniqueIdFallback($this->type_set, $this->real_type_set);
+```
+
 ## Benchmark
 
 Test with varying array sizes of Type objects:
