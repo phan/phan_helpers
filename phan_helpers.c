@@ -26,6 +26,7 @@
 #include "ext/hash/php_hash.h"
 #include "ext/hash/php_hash_xxhash.h"
 #include "Zend/zend_smart_str.h"
+#include "Zend/zend_sort.h"
 #include "php_phan_helpers.h"
 #include "phan_helpers_arginfo.h"
 #include "Zend/zend_exceptions.h"
@@ -111,6 +112,113 @@ PHP_FUNCTION(phan_unique_types)
     /* Cleanup */
     zend_hash_destroy(seen_ids);
     FREE_HASHTABLE(seen_ids);
+}
+/* }}} */
+
+static int phan_compare_zend_long(const void *a, const void *b)
+{
+    const zend_long va = *(const zend_long *)a;
+    const zend_long vb = *(const zend_long *)b;
+    if (va < vb) {
+        return -1;
+    }
+    if (va > vb) {
+        return 1;
+    }
+    return 0;
+}
+
+static void phan_swap_zend_long(void *a, void *b)
+{
+    zend_long tmp = *(zend_long *)a;
+    *(zend_long *)a = *(zend_long *)b;
+    *(zend_long *)b = tmp;
+}
+
+/* {{{ PHP_FUNCTION(phan_unique_union_id)
+ * Builds the unique union identifier composed of sorted object ids.
+ *
+ * Arguments:
+ *   array $type_list - PHPDoc types (non-real)
+ *   array $real_type_list - Real types (optional)
+ *
+ * Returns:
+ *   string - The canonical union identifier
+ */
+PHP_FUNCTION(phan_unique_union_id)
+{
+    zval *type_list;
+    zval *real_type_list = NULL;
+    HashTable *type_ht;
+    HashTable *real_ht = NULL;
+    size_t total = 0;
+    size_t count = 0;
+    zend_long *ids;
+    zval *entry;
+    smart_str result = {0};
+
+    ZEND_PARSE_PARAMETERS_START(1, 2)
+        Z_PARAM_ARRAY(type_list)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY(real_type_list)
+    ZEND_PARSE_PARAMETERS_END();
+
+    type_ht = Z_ARRVAL_P(type_list);
+    total = zend_hash_num_elements(type_ht);
+
+    if (real_type_list) {
+        real_ht = Z_ARRVAL_P(real_type_list);
+        total += zend_hash_num_elements(real_ht);
+    }
+
+    if (total == 0) {
+        RETURN_EMPTY_STRING();
+    }
+
+    ids = safe_emalloc(total, sizeof(zend_long), 0);
+
+    if (real_ht) {
+        ZEND_HASH_FOREACH_VAL(real_ht, entry) {
+            if (Z_TYPE_P(entry) == IS_OBJECT) {
+                ids[count++] = ~((zend_long)Z_OBJ_HANDLE_P(entry));
+            } else {
+                ids[count++] = ~zval_get_long(entry);
+            }
+        } ZEND_HASH_FOREACH_END();
+    }
+
+    ZEND_HASH_FOREACH_VAL(type_ht, entry) {
+        if (Z_TYPE_P(entry) == IS_OBJECT) {
+            ids[count++] = (zend_long)Z_OBJ_HANDLE_P(entry);
+        } else {
+            ids[count++] = zval_get_long(entry);
+        }
+    } ZEND_HASH_FOREACH_END();
+
+    if (count == 0) {
+        efree(ids);
+        RETURN_EMPTY_STRING();
+    }
+
+    zend_sort(ids, count, sizeof(zend_long), phan_compare_zend_long, phan_swap_zend_long);
+
+    for (size_t i = 0; i < count; ++i) {
+        zend_string *num_str = zend_long_to_str(ids[i]);
+        if (i > 0) {
+            smart_str_appendc(&result, ',');
+        }
+        smart_str_append(&result, num_str);
+        zend_string_release_ex(num_str, 0);
+    }
+
+    efree(ids);
+    smart_str_0(&result);
+
+    if (!result.s) {
+        RETURN_EMPTY_STRING();
+    }
+
+    RETURN_STR(result.s);
 }
 /* }}} */
 
@@ -373,6 +481,7 @@ PHP_FUNCTION(phan_ast_hash)
  */
 static const zend_function_entry phan_helpers_functions[] = {
     PHP_FE(phan_unique_types, arginfo_phan_unique_types)
+    PHP_FE(phan_unique_union_id, arginfo_phan_unique_union_id)
     PHP_FE(phan_ast_hash, arginfo_phan_ast_hash)
     PHP_FE_END
 };
