@@ -26,6 +26,7 @@ extern zend_module_entry phan_helpers_module_entry;
 
 PHP_FUNCTION(phan_unique_types);
 PHP_FUNCTION(phan_unique_union_id);
+PHP_FUNCTION(phan_array_shape_cache_key);
 PHP_MINFO_FUNCTION(phan_helpers);
 
 #endif  /* PHP_PHAN_HELPERS_H */
